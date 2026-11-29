@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { type StandardSchemaV1, sculpt, ValidationError } from "../src";
 import {
+  assert,
   defaults,
   extend,
   omit,
   parse,
   pick,
   rename,
+  select,
 } from "../src/derivations";
 
 type Data = { id: number; name: string; secret: string; tags?: string[] };
@@ -289,5 +291,73 @@ describe("parse", () => {
       .run({ n: 1 });
 
     expect(out).toEqual({ n: 2 });
+  });
+});
+
+describe("assert", () => {
+  type Shape = { kind: "a"; a: number } | { kind: "b"; b: string };
+  const isA = (d: Shape): d is Extract<Shape, { kind: "a" }> => d.kind === "a";
+
+  it("returns the same reference when the guard passes", () => {
+    const data: Shape = { kind: "a", a: 1 };
+    expect(assert(isA, "not a")(data)).toBe(data);
+  });
+
+  it("throws a ValidationError when the guard fails", () => {
+    expect(() => assert(isA, "not a")({ kind: "b", b: "x" })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it("narrows later steps inside a pipeline", () => {
+    const out = sculpt<Shape>()
+      .derive(assert(isA, "not a"))
+      .transform((d) => ({ ...d, a: d.a + 1 }))
+      .run({ kind: "a", a: 1 });
+
+    expect(out).toEqual({ kind: "a", a: 2 });
+  });
+});
+
+describe("select", () => {
+  type D = { id: number; user: { profile: { name: string } } };
+  const data: D = { id: 1, user: { profile: { name: "x" } } };
+
+  it("reads top-level and deep paths into new keys", () => {
+    expect(
+      select<D, { name: "user.profile.name"; id: "id" }>({
+        name: "user.profile.name",
+        id: "id",
+      })(data),
+    ).toEqual({
+      name: "x",
+      id: 1,
+    });
+  });
+
+  it("returns a new object and keeps nested references", () => {
+    const out = select<D, { profile: "user.profile" }>({
+      profile: "user.profile",
+    })(data);
+    expect(out.profile).toBe(data.user.profile);
+  });
+
+  it("yields undefined for missing and inherited segments", () => {
+    const input = Object.create({ user: { profile: { name: "p" } } });
+    expect(
+      select<D, { name: "user.profile.name" }>({ name: "user.profile.name" })(
+        input,
+      ),
+    ).toEqual({
+      name: undefined,
+    });
+  });
+
+  it("works inside a pipeline", () => {
+    const out = sculpt(data)
+      .derive(select({ name: "user.profile.name" }))
+      .run();
+
+    expect(out).toEqual({ name: "x" });
   });
 });

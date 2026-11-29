@@ -1,19 +1,12 @@
 /** biome-ignore-all lint/suspicious/noExplicitAny: paths are checked by Path<T>, values are untyped at runtime */
-import type { Call, CheckedTransform, Context, Transform } from "../core/types";
-
-type Path<T> = T extends readonly unknown[]
-  ? never
-  : T extends object
-    ? { [K in keyof T & string]: K | `${K}.${Path<T[K]>}` }[keyof T & string]
-    : never;
-
-type PathValue<T, P extends string> = P extends `${infer K}.${infer R}`
-  ? K extends keyof T
-    ? PathValue<T[K], R>
-    : never
-  : P extends keyof T
-    ? T[P]
-    : never;
+import type {
+  Call,
+  CheckedTransform,
+  Context,
+  Path,
+  PathValue,
+  Transform,
+} from "../core/types";
 
 const update = (
   data: any,

@@ -33,6 +33,9 @@ Ordering: transforms with no unmet dependencies run in declaration order. A tran
 dependency has run and is queued behind the ones already ready (FIFO). Dependencies only resolve within their own scope
 (the run of transforms between two `derive` calls), and names must be unique within a scope.
 
+A named transform also takes `when: (data, context) => boolean`; when it returns false, the step passes its input
+through unchanged.
+
 ### derive
 
 `derive(fn)` may change the data's shape. Later transforms see the new shape. Each `derive` closes a scope.
@@ -46,6 +49,8 @@ dependency has run and is queued behind the ones already ready (FIFO). Dependenc
 `params<P>()` declares parameters; `with(params)` binds them and returns a new pipeline. Every step, including those
 inside helpers, receives them as `context.params`. `run` and `trace` are type errors until params are bound. `use`
 merges the other pipeline's params.
+`params(schema)` takes a Standard Schema instead: the params type is inferred, and `with` throws a `ValidationError` on
+invalid params.
 
 ```ts
 const scale = sculpt<number>()
@@ -86,7 +91,8 @@ sculpt({ user: { score: 1 }, tags: ["a"] })
 
 ## Derivations
 
-`sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`. They only read own properties and always return a new object.
+`sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`, `select`, `assert`. They only read
+own properties and return a new object, except `assert`, which narrows the type and returns the same reference.
 
 ```ts
 import { extend, omit, pick } from "sculpt/derivations";

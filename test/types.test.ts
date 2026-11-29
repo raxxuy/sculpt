@@ -6,6 +6,7 @@ import {
   type Transform,
 } from "../src";
 import {
+  assert,
   defaults,
   type Extended,
   extend,
@@ -13,6 +14,7 @@ import {
   parse,
   pick,
   rename,
+  select,
 } from "../src/derivations";
 import { at, compose, each, eachWhen, validate, when } from "../src/transforms";
 
@@ -83,6 +85,49 @@ describe("types", () => {
     omit<D, "z">("z");
     expectTypeOf(pick<D, "a">("a")).returns.toEqualTypeOf<Pick<D, "a">>();
     expectTypeOf(omit<D, "a">("a")).returns.toEqualTypeOf<Omit<D, "a">>();
+  });
+
+  it("select infers path values and rejects bad paths", () => {
+    type D = { id: number; user: { name: string } };
+    const out = sculpt<D>()
+      .derive(select({ name: "user.name", id: "id" }))
+      .run({ id: 1, user: { name: "x" } });
+
+    expectTypeOf(out).toEqualTypeOf<{ name: string; id: number }>();
+    // @ts-expect-error invalid path
+    sculpt<D>().derive(select({ name: "user.nope" }));
+  });
+
+  it("assert narrows to the guarded type", () => {
+    type U = { kind: "a"; a: number } | { kind: "b" };
+    const out = sculpt<U>()
+      .derive(
+        assert((d): d is Extract<U, { kind: "a" }> => d.kind === "a", "m"),
+      )
+      .run({ kind: "a", a: 1 });
+
+    expectTypeOf(out).toEqualTypeOf<{ kind: "a"; a: number }>();
+  });
+
+  it("transform when option is typed by data and params", () => {
+    sculpt<number>()
+      .params<{ min: number }>()
+      .transform("x", (n) => n, { when: (n, { params }) => n > params.min });
+    // @ts-expect-error wrong data type
+    sculpt(1).transform("x", (n) => n, { when: (s: string) => s === "" });
+  });
+
+  it("params(schema) infers the params type", () => {
+    const schema = {} as StandardSchemaV1<unknown, { factor: number }>;
+    sculpt(1)
+      .params(schema)
+      .transform((n, { params }) => {
+        expectTypeOf(params).toEqualTypeOf<{ factor: number }>();
+        return n;
+      });
+    const _bind = () =>
+      // @ts-expect-error wrong params
+      sculpt(1).params(schema).with({ factor: "x" });
   });
 
   it("extend overwrites a key with its new type", () => {
