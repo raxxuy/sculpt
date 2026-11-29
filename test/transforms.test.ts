@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { sculpt, type Transform, ValidationError } from "../src";
-import { at, compose, each, eachWhen, validate, when } from "../src/transforms";
+import {
+  at,
+  compose,
+  each,
+  eachWhen,
+  insert,
+  validate,
+  when,
+} from "../src/transforms";
 
 describe("at", () => {
   type Data = {
@@ -284,5 +292,77 @@ describe("validate", () => {
 
     expect(() => t(-1)).toThrow("bad");
     expect(t(1)).toBe(1);
+  });
+});
+
+describe("insert", () => {
+  type Point = { time: number; kind: string };
+  type D = { points: Point[]; objects: number[] };
+  const data: D = {
+    points: [
+      { time: 0, kind: "bpm" },
+      { time: 1000, kind: "sv" },
+      { time: 2000, kind: "bpm" },
+    ],
+    objects: [1000, 1500, 500],
+  };
+  const svs = (d: D) => d.objects.map((time) => ({ time, kind: "sv" }));
+
+  it("merges unsorted new items in order, after existing items at the same key", () => {
+    const out = insert<D, "points">("points", svs, { by: "time" })(data);
+
+    expect(out.points).toEqual([
+      { time: 0, kind: "bpm" },
+      { time: 500, kind: "sv" },
+      { time: 1000, kind: "sv" },
+      { time: 1000, kind: "sv" },
+      { time: 1500, kind: "sv" },
+      { time: 2000, kind: "bpm" },
+    ]);
+    expect(out.objects).toBe(data.objects);
+    expect(data.points).toHaveLength(3);
+  });
+
+  it("replaces items at the same key that same matches", () => {
+    const added = [
+      { time: 2000, kind: "sv" },
+      { time: 1000, kind: "sv", id: 1 },
+      { time: 1000, kind: "sv", id: 2 },
+    ];
+    const out = insert<D, "points">("points", () => added, {
+      by: "time",
+      same: (a, b) => a.kind === b.kind,
+    })(data);
+
+    expect(out.points).toEqual([
+      { time: 0, kind: "bpm" },
+      { time: 1000, kind: "sv", id: 2 },
+      { time: 2000, kind: "bpm" },
+      { time: 2000, kind: "sv" },
+    ]);
+  });
+
+  it("returns the same reference when nothing is added", () => {
+    expect(insert<D, "points">("points", () => [], { by: "time" })(data)).toBe(
+      data,
+    );
+  });
+
+  it("writes to a deep path and reads siblings and params in a pipeline", () => {
+    const out = sculpt({ map: data })
+      .params<{ shift: number }>()
+      .transform(
+        insert(
+          "map.points",
+          (d, { params }) => [
+            { time: (d.map.objects[2] ?? 0) + params.shift, kind: "sv" },
+          ],
+          { by: "time" },
+        ),
+      )
+      .with({ shift: 1 })
+      .run();
+
+    expect(out.map.points[1]).toEqual({ time: 501, kind: "sv" });
   });
 });

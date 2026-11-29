@@ -1,4 +1,5 @@
 export { StepError, ValidationError } from "./core/errors";
+export { activeAt } from "./core/lookup";
 export type { Pipeline } from "./core/pipeline";
 export { sculpt } from "./core/pipeline";
 export type {

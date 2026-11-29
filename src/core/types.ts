@@ -20,9 +20,24 @@ export type Derive<T, R, Params = unknown> = Fn<T, R, Params>;
 
 export type Predicate<T, Params = unknown> = Fn<T, boolean, Params>;
 
-export type TransformOptions = {
+export type TransformOptions<T = never, Params = unknown> = {
   after?: string[];
+  when?: Predicate<T, Params>;
 };
+
+export type Path<T> = T extends readonly unknown[]
+  ? never
+  : T extends object
+    ? { [K in keyof T & string]: K | `${K}.${Path<T[K]>}` }[keyof T & string]
+    : never;
+
+export type PathValue<T, P extends string> = P extends `${infer K}.${infer R}`
+  ? K extends keyof T
+    ? PathValue<T[K], R>
+    : never
+  : P extends keyof T
+    ? T[P]
+    : never;
 
 export type CheckedTransform<T, R extends T, Params = unknown> = Fn<
   T,

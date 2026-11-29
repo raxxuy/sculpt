@@ -6,6 +6,8 @@ import {
   type Transform,
 } from "../src";
 import {
+  asof,
+  assert,
   defaults,
   type Extended,
   extend,
@@ -13,8 +15,17 @@ import {
   parse,
   pick,
   rename,
+  select,
 } from "../src/derivations";
-import { at, compose, each, eachWhen, validate, when } from "../src/transforms";
+import {
+  at,
+  compose,
+  each,
+  eachWhen,
+  insert,
+  validate,
+  when,
+} from "../src/transforms";
 
 describe("types", () => {
   it("transform rejects a callback that adds a key", () => {
@@ -83,6 +94,88 @@ describe("types", () => {
     omit<D, "z">("z");
     expectTypeOf(pick<D, "a">("a")).returns.toEqualTypeOf<Pick<D, "a">>();
     expectTypeOf(omit<D, "a">("a")).returns.toEqualTypeOf<Omit<D, "a">>();
+  });
+
+  it("select infers path values and rejects bad paths", () => {
+    type D = { id: number; user: { name: string } };
+    const out = sculpt<D>()
+      .derive(select({ name: "user.name", id: "id" }))
+      .run({ id: 1, user: { name: "x" } });
+
+    expectTypeOf(out).toEqualTypeOf<{ name: string; id: number }>();
+    // @ts-expect-error invalid path
+    sculpt<D>().derive(select({ name: "user.nope" }));
+  });
+
+  it("assert narrows to the guarded type", () => {
+    type U = { kind: "a"; a: number } | { kind: "b" };
+    const out = sculpt<U>()
+      .derive(
+        assert((d): d is Extract<U, { kind: "a" }> => d.kind === "a", "m"),
+      )
+      .run({ kind: "a", a: 1 });
+
+    expectTypeOf(out).toEqualTypeOf<{ kind: "a"; a: number }>();
+  });
+
+  it("transform when option is typed by data and params", () => {
+    sculpt<number>()
+      .params<{ min: number }>()
+      .transform("x", (n) => n, { when: (n, { params }) => n > params.min });
+    // @ts-expect-error wrong data type
+    sculpt(1).transform("x", (n) => n, { when: (s: string) => s === "" });
+  });
+
+  it("params(schema) infers the params type", () => {
+    const schema = {} as StandardSchemaV1<unknown, { factor: number }>;
+    sculpt(1)
+      .params(schema)
+      .transform((n, { params }) => {
+        expectTypeOf(params).toEqualTypeOf<{ factor: number }>();
+        return n;
+      });
+    const _bind = () =>
+      // @ts-expect-error wrong params
+      sculpt(1).params(schema).with({ factor: "x" });
+  });
+
+  it("asof attaches an optional source item and checks keys", () => {
+    type P = { time: number; bpm: number };
+    type D = { points: P[]; objects: { time: number }[] };
+    const out = sculpt<D>()
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run({ points: [], objects: [] });
+
+    expectTypeOf(out.objects).toEqualTypeOf<
+      { time: number; point: P | undefined }[]
+    >();
+
+    type E = D & { other: { time: number; id: string }[] };
+    const again = sculpt<E>()
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .derive(asof("objects", "other", { by: "time", as: "point" }))
+      .run({ points: [], objects: [], other: [] });
+
+    expectTypeOf(again.objects[0]?.point).toEqualTypeOf<
+      { time: number; id: string } | undefined
+    >();
+    // @ts-expect-error unknown key
+    sculpt<D>().derive(asof("objects", "points", { by: "nope", as: "p" }));
+  });
+
+  it("insert types items, by and same from the path", () => {
+    type D = { points: { time: number; kind: string }[] };
+    sculpt<D>().transform(
+      insert("points", () => [{ time: 1, kind: "sv" }], {
+        by: "time",
+        same: (a, b) => a.kind === b.kind,
+      }),
+    );
+    // @ts-expect-error unknown key
+    sculpt<D>().transform(insert("points", () => [], { by: "nope" }));
+    const missingKind = () => [{ time: 1 }];
+    // @ts-expect-error wrong item shape
+    sculpt<D>().transform(insert("points", missingKind, { by: "time" }));
   });
 
   it("extend overwrites a key with its new type", () => {

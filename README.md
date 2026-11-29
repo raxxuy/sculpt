@@ -33,6 +33,9 @@ Ordering: transforms with no unmet dependencies run in declaration order. A tran
 dependency has run and is queued behind the ones already ready (FIFO). Dependencies only resolve within their own scope
 (the run of transforms between two `derive` calls), and names must be unique within a scope.
 
+A named transform also takes `when: (data, context) => boolean`; when it returns false, the step passes its input
+through unchanged.
+
 ### derive
 
 `derive(fn)` may change the data's shape. Later transforms see the new shape. Each `derive` closes a scope.
@@ -46,6 +49,8 @@ dependency has run and is queued behind the ones already ready (FIFO). Dependenc
 `params<P>()` declares parameters; `with(params)` binds them and returns a new pipeline. Every step, including those
 inside helpers, receives them as `context.params`. `run` and `trace` are type errors until params are bound. `use`
 merges the other pipeline's params.
+`params(schema)` takes a Standard Schema instead: the params type is inferred, and `with` throws a `ValidationError` on
+invalid params.
 
 ```ts
 const scale = sculpt<number>()
@@ -72,8 +77,8 @@ original error as `cause`. From `trace` it also carries the completed `steps`.
 
 ## Transforms
 
-`sculpt/transforms`: `at`, `compose`, `each`, `eachWhen`, `when`, `validate`. They are pure and return the same
-reference when nothing changes.
+`sculpt/transforms`: `at`, `compose`, `each`, `eachWhen`, `when`, `validate`, `insert`. They are pure and return the
+same reference when nothing changes.
 
 ```ts
 import { at, each, validate, when } from "sculpt/transforms";
@@ -86,7 +91,8 @@ sculpt({ user: { score: 1 }, tags: ["a"] })
 
 ## Derivations
 
-`sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`. They only read own properties and always return a new object.
+`sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`, `select`, `assert`, `asof`. They only
+read own properties and return a new object, except `assert`, which narrows the type and returns the same reference.
 
 ```ts
 import { extend, omit, pick } from "sculpt/derivations";
@@ -105,3 +111,37 @@ sculpt({ id: 1, items: [1, 2], secret: "s" })
 ```
 
 An arrow returning an object literal needs parentheses: `(d) => ({ a: 1 })`.
+
+## Sorted lookups
+
+`activeAt(items, by, value)` returns the last item whose `by` is at most `value` (ties: the last one), or `undefined`.
+`items` must be sorted by `by`. It reads the array as it is now, so nothing goes stale.
+
+`asof(target, source, { by, as })` attaches `activeAt(source, by, item[by])` to each item of `target` as `as`.
+`insert(path, (data, context) => items, { by, same? })` merges new items into the array at `path`, which must already be
+sorted by `by`. New items go after existing ones with the same key; `same(existing, added)` replaces a match instead.
+
+```ts
+import { sculpt } from "sculpt";
+import { asof } from "sculpt/derivations";
+import { insert } from "sculpt/transforms";
+
+sculpt({
+  rates: [
+    { at: 0, rate: 1.1 },
+    { at: 100, rate: 1.2 },
+  ],
+  orders: [
+    { at: 50, amount: 10 },
+    { at: 150, amount: 20 },
+  ],
+})
+  .transform(
+    insert("rates", () => [{ at: 100, rate: 1.3 }], {
+      by: "at",
+      same: () => true,
+    }),
+  )
+  .derive(asof("orders", "rates", { by: "at", as: "rate" }))
+  .run(); // orders[1].rate is { at: 100, rate: 1.3 }
+```

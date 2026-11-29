@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { sculpt } from "../src";
+import { type StandardSchemaV1, sculpt, ValidationError } from "../src";
 import { extend } from "../src/derivations";
 import { at, compose, each, eachWhen, validate, when } from "../src/transforms";
 
@@ -37,6 +37,31 @@ describe("transform", () => {
     pipeline.run();
 
     expect(log).toEqual(["b", "a"]);
+  });
+});
+
+describe("transform when option", () => {
+  it("skips the step when the predicate is false and keeps its name in inspect", () => {
+    const fn = vi.fn((n: number) => n * 2);
+    const pipeline = sculpt<number>()
+      .params<{ min: number }>()
+      .transform("double", fn, { when: (n, { params }) => n > params.min })
+      .with({ min: 5 });
+
+    expect(pipeline.run(3)).toBe(3);
+    expect(pipeline.run(6)).toBe(12);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(pipeline.inspect().steps[0]).toMatchObject({ name: "double" });
+  });
+
+  it("combines with after", () => {
+    const log: Log = [];
+    sculpt(1)
+      .transform("b", logger(log, "b"), { after: ["a"], when: () => true })
+      .transform("a", logger(log, "a"))
+      .run();
+
+    expect(log).toEqual(["a", "b"]);
   });
 });
 
@@ -453,5 +478,35 @@ describe("params", () => {
       .transform((n, { params }) => n + params.offset);
 
     expect(scaled.use(offset).with({ factor: 2, offset: 1 }).run(3)).toBe(7);
+  });
+
+  describe("schema", () => {
+    const factor: StandardSchemaV1<unknown, { factor: number }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value) =>
+          typeof (value as { factor?: unknown }).factor === "number"
+            ? { value: value as { factor: number } }
+            : { issues: [{ message: "number", path: ["factor"] }] },
+      },
+    };
+    const scaledBySchema = sculpt<number>()
+      .params(factor)
+      .transform((n, { params }) => n * params.factor);
+
+    it("validates params at with()", () => {
+      expect(scaledBySchema.with({ factor: 2 }).run(3)).toBe(6);
+      expect(() =>
+        scaledBySchema.with({ factor: "2" } as unknown as { factor: number }),
+      ).toThrow("factor: number");
+    });
+
+    it("keeps schemas through use", () => {
+      const combined = sculpt<number>().use(scaledBySchema);
+      expect(() => combined.with({} as { factor: number })).toThrow(
+        ValidationError,
+      );
+    });
   });
 });

@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { type StandardSchemaV1, sculpt, ValidationError } from "../src";
 import {
+  activeAt,
+  type StandardSchemaV1,
+  sculpt,
+  ValidationError,
+} from "../src";
+import {
+  asof,
+  assert,
   defaults,
   extend,
   omit,
   parse,
   pick,
   rename,
+  select,
 } from "../src/derivations";
 
 type Data = { id: number; name: string; secret: string; tags?: string[] };
@@ -289,5 +297,156 @@ describe("parse", () => {
       .run({ n: 1 });
 
     expect(out).toEqual({ n: 2 });
+  });
+});
+
+describe("assert", () => {
+  type Shape = { kind: "a"; a: number } | { kind: "b"; b: string };
+  const isA = (d: Shape): d is Extract<Shape, { kind: "a" }> => d.kind === "a";
+
+  it("returns the same reference when the guard passes", () => {
+    const data: Shape = { kind: "a", a: 1 };
+    expect(assert(isA, "not a")(data)).toBe(data);
+  });
+
+  it("throws a ValidationError when the guard fails", () => {
+    expect(() => assert(isA, "not a")({ kind: "b", b: "x" })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it("narrows later steps inside a pipeline", () => {
+    const out = sculpt<Shape>()
+      .derive(assert(isA, "not a"))
+      .transform((d) => ({ ...d, a: d.a + 1 }))
+      .run({ kind: "a", a: 1 });
+
+    expect(out).toEqual({ kind: "a", a: 2 });
+  });
+});
+
+describe("select", () => {
+  type D = { id: number; user: { profile: { name: string } } };
+  const data: D = { id: 1, user: { profile: { name: "x" } } };
+
+  it("reads top-level and deep paths into new keys", () => {
+    expect(
+      select<D, { name: "user.profile.name"; id: "id" }>({
+        name: "user.profile.name",
+        id: "id",
+      })(data),
+    ).toEqual({
+      name: "x",
+      id: 1,
+    });
+  });
+
+  it("returns a new object and keeps nested references", () => {
+    const out = select<D, { profile: "user.profile" }>({
+      profile: "user.profile",
+    })(data);
+    expect(out.profile).toBe(data.user.profile);
+  });
+
+  it("yields undefined for missing and inherited segments", () => {
+    const input = Object.create({ user: { profile: { name: "p" } } });
+    expect(
+      select<D, { name: "user.profile.name" }>({ name: "user.profile.name" })(
+        input,
+      ),
+    ).toEqual({
+      name: undefined,
+    });
+  });
+
+  it("works inside a pipeline", () => {
+    const out = sculpt(data)
+      .derive(select({ name: "user.profile.name" }))
+      .run();
+
+    expect(out).toEqual({ name: "x" });
+  });
+});
+
+describe("activeAt", () => {
+  const points = [
+    { time: 0, id: "a" },
+    { time: 1000, id: "b" },
+    { time: 1000, id: "c" },
+    { time: 2000, id: "d" },
+  ];
+
+  it("returns the last item at or before the value", () => {
+    expect(activeAt(points, "time", -1)).toBeUndefined();
+    expect(activeAt(points, "time", 0)?.id).toBe("a");
+    expect(activeAt(points, "time", 999)?.id).toBe("a");
+    expect(activeAt(points, "time", 1000)?.id).toBe("c");
+    expect(activeAt(points, "time", 5000)?.id).toBe("d");
+  });
+
+  it("returns undefined for an empty array", () => {
+    expect(activeAt([], "time", 0)).toBeUndefined();
+  });
+});
+
+describe("asof", () => {
+  const data = {
+    points: [
+      { time: 0, bpm: 120 },
+      { time: 1000, bpm: 180 },
+    ],
+    objects: [{ time: 1500 }, { time: -1 }, { time: 500 }],
+  };
+
+  it("attaches the active source item to each target item", () => {
+    const out = asof<typeof data, "objects", "points", "time", "point">(
+      "objects",
+      "points",
+      { by: "time", as: "point" },
+    )(data);
+
+    expect(out.objects).toEqual([
+      { time: 1500, point: data.points[1] },
+      { time: -1, point: undefined },
+      { time: 500, point: data.points[0] },
+    ]);
+    expect(out.points).toBe(data.points);
+    expect(data.objects[0]).toEqual({ time: 1500 });
+  });
+
+  it("matches activeAt for sorted, tied and partly unsorted targets", () => {
+    const points = [0, 1000, 1000, 2000, 3000].map((time, id) => ({
+      time,
+      id,
+    }));
+    const times = [
+      -1,
+      0,
+      999,
+      1000,
+      1000,
+      2500,
+      500,
+      2999,
+      NaN,
+      3000,
+      9000,
+      1000,
+    ];
+    const out = sculpt({ points, objects: times.map((time) => ({ time })) })
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run();
+
+    expect(out.objects.map((o) => o.point?.id)).toEqual(
+      times.map((time) => activeAt(points, "time", time)?.id),
+    );
+  });
+
+  it("works inside a pipeline", () => {
+    const out = sculpt(data)
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run();
+
+    expect(out.objects.map((o) => o.point?.bpm)).toEqual([180, undefined, 120]);
   });
 });
