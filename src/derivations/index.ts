@@ -1,3 +1,4 @@
+export { asof, type Joined } from "./asof";
 export { assert } from "./assert";
 export { type Defaulted, defaults } from "./defaults";
 export { type Extended, extend } from "./extend";

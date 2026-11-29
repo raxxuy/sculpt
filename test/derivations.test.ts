@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { type StandardSchemaV1, sculpt, ValidationError } from "../src";
 import {
+  activeAt,
+  type StandardSchemaV1,
+  sculpt,
+  ValidationError,
+} from "../src";
+import {
+  asof,
   assert,
   defaults,
   extend,
@@ -359,5 +365,88 @@ describe("select", () => {
       .run();
 
     expect(out).toEqual({ name: "x" });
+  });
+});
+
+describe("activeAt", () => {
+  const points = [
+    { time: 0, id: "a" },
+    { time: 1000, id: "b" },
+    { time: 1000, id: "c" },
+    { time: 2000, id: "d" },
+  ];
+
+  it("returns the last item at or before the value", () => {
+    expect(activeAt(points, "time", -1)).toBeUndefined();
+    expect(activeAt(points, "time", 0)?.id).toBe("a");
+    expect(activeAt(points, "time", 999)?.id).toBe("a");
+    expect(activeAt(points, "time", 1000)?.id).toBe("c");
+    expect(activeAt(points, "time", 5000)?.id).toBe("d");
+  });
+
+  it("returns undefined for an empty array", () => {
+    expect(activeAt([], "time", 0)).toBeUndefined();
+  });
+});
+
+describe("asof", () => {
+  const data = {
+    points: [
+      { time: 0, bpm: 120 },
+      { time: 1000, bpm: 180 },
+    ],
+    objects: [{ time: 1500 }, { time: -1 }, { time: 500 }],
+  };
+
+  it("attaches the active source item to each target item", () => {
+    const out = asof<typeof data, "objects", "points", "time", "point">(
+      "objects",
+      "points",
+      { by: "time", as: "point" },
+    )(data);
+
+    expect(out.objects).toEqual([
+      { time: 1500, point: data.points[1] },
+      { time: -1, point: undefined },
+      { time: 500, point: data.points[0] },
+    ]);
+    expect(out.points).toBe(data.points);
+    expect(data.objects[0]).toEqual({ time: 1500 });
+  });
+
+  it("matches activeAt for sorted, tied and partly unsorted targets", () => {
+    const points = [0, 1000, 1000, 2000, 3000].map((time, id) => ({
+      time,
+      id,
+    }));
+    const times = [
+      -1,
+      0,
+      999,
+      1000,
+      1000,
+      2500,
+      500,
+      2999,
+      NaN,
+      3000,
+      9000,
+      1000,
+    ];
+    const out = sculpt({ points, objects: times.map((time) => ({ time })) })
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run();
+
+    expect(out.objects.map((o) => o.point?.id)).toEqual(
+      times.map((time) => activeAt(points, "time", time)?.id),
+    );
+  });
+
+  it("works inside a pipeline", () => {
+    const out = sculpt(data)
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run();
+
+    expect(out.objects.map((o) => o.point?.bpm)).toEqual([180, undefined, 120]);
   });
 });

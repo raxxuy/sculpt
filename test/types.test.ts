@@ -6,6 +6,7 @@ import {
   type Transform,
 } from "../src";
 import {
+  asof,
   assert,
   defaults,
   type Extended,
@@ -16,7 +17,15 @@ import {
   rename,
   select,
 } from "../src/derivations";
-import { at, compose, each, eachWhen, validate, when } from "../src/transforms";
+import {
+  at,
+  compose,
+  each,
+  eachWhen,
+  insert,
+  validate,
+  when,
+} from "../src/transforms";
 
 describe("types", () => {
   it("transform rejects a callback that adds a key", () => {
@@ -128,6 +137,45 @@ describe("types", () => {
     const _bind = () =>
       // @ts-expect-error wrong params
       sculpt(1).params(schema).with({ factor: "x" });
+  });
+
+  it("asof attaches an optional source item and checks keys", () => {
+    type P = { time: number; bpm: number };
+    type D = { points: P[]; objects: { time: number }[] };
+    const out = sculpt<D>()
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .run({ points: [], objects: [] });
+
+    expectTypeOf(out.objects).toEqualTypeOf<
+      { time: number; point: P | undefined }[]
+    >();
+
+    type E = D & { other: { time: number; id: string }[] };
+    const again = sculpt<E>()
+      .derive(asof("objects", "points", { by: "time", as: "point" }))
+      .derive(asof("objects", "other", { by: "time", as: "point" }))
+      .run({ points: [], objects: [], other: [] });
+
+    expectTypeOf(again.objects[0]?.point).toEqualTypeOf<
+      { time: number; id: string } | undefined
+    >();
+    // @ts-expect-error unknown key
+    sculpt<D>().derive(asof("objects", "points", { by: "nope", as: "p" }));
+  });
+
+  it("insert types items, by and same from the path", () => {
+    type D = { points: { time: number; kind: string }[] };
+    sculpt<D>().transform(
+      insert("points", () => [{ time: 1, kind: "sv" }], {
+        by: "time",
+        same: (a, b) => a.kind === b.kind,
+      }),
+    );
+    // @ts-expect-error unknown key
+    sculpt<D>().transform(insert("points", () => [], { by: "nope" }));
+    const missingKind = () => [{ time: 1 }];
+    // @ts-expect-error wrong item shape
+    sculpt<D>().transform(insert("points", missingKind, { by: "time" }));
   });
 
   it("extend overwrites a key with its new type", () => {
