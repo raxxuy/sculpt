@@ -7,7 +7,7 @@ Early development. The API may change.
 ## Usage
 
 ```ts
-import { sculpt } from "sculpt";
+import { sculpt } from "@raxxuy/sculpt";
 
 const result = sculpt({ price: 10, qty: 3 })
   .transform((d) => ({ ...d, qty: d.qty + 1 }))
@@ -77,11 +77,11 @@ original error as `cause`. From `trace` it also carries the completed `steps`.
 
 ## Transforms
 
-`sculpt/transforms`: `at`, `compose`, `each`, `eachWhen`, `when`, `validate`, `insert`. They are pure and return the
-same reference when nothing changes.
+`@raxxuy/sculpt/transforms`: `at`, `compose`, `each`, `eachWhen`, `when`, `validate`, `insert`. They are pure and
+return the same reference when nothing changes.
 
 ```ts
-import { at, each, validate, when } from "sculpt/transforms";
+import { at, each, validate, when } from "@raxxuy/sculpt/transforms";
 
 sculpt({ user: { score: 1 }, tags: ["a"] })
   .transform(validate((d) => d.tags.length > 0, "tags required"))
@@ -91,11 +91,12 @@ sculpt({ user: { score: 1 }, tags: ["a"] })
 
 ## Derivations
 
-`sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`, `select`, `assert`, `asof`. They only
-read own properties and return a new object, except `assert`, which narrows the type and returns the same reference.
+`@raxxuy/sculpt/derivations`: `pick`, `omit`, `extend`, `rename`, `defaults`, `parse`, `select`, `assert`, `asof`. They
+only read own properties and return a new object, except `assert`, which narrows the type and returns the same
+reference.
 
 ```ts
-import { extend, omit, pick } from "sculpt/derivations";
+import { extend, omit, pick } from "@raxxuy/sculpt/derivations";
 
 sculpt({ id: 1, items: [1, 2], secret: "s" })
   .derive(omit("secret"))
@@ -122,9 +123,9 @@ An arrow returning an object literal needs parentheses: `(d) => ({ a: 1 })`.
 sorted by `by`. New items go after existing ones with the same key; `same(existing, added)` replaces a match instead.
 
 ```ts
-import { sculpt } from "sculpt";
-import { asof } from "sculpt/derivations";
-import { insert } from "sculpt/transforms";
+import { sculpt } from "@raxxuy/sculpt";
+import { asof } from "@raxxuy/sculpt/derivations";
+import { insert } from "@raxxuy/sculpt/transforms";
 
 sculpt({
   rates: [
